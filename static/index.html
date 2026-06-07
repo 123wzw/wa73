@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 分子查看器</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #1a1a2e; color: #eee; overflow: hidden; }
+        #app { display: flex; height: 100vh; }
+        #sidebar { width: 320px; background: #16213e; padding: 20px; overflow-y: auto; border-right: 1px solid #0f3460; }
+        #viewer { flex: 1; position: relative; }
+        #renderCanvas { width: 100%; height: 100%; display: block; }
+        h1 { font-size: 20px; margin-bottom: 20px; color: #e94560; }
+        .input-group { margin-bottom: 16px; }
+        label { display: block; margin-bottom: 6px; font-size: 14px; color: #aaa; }
+        input[type="text"] { width: 100%; padding: 10px 12px; background: #0f3460; border: 1px solid #533483; border-radius: 6px; color: #fff; font-size: 14px; }
+        input[type="text"]:focus { outline: none; border-color: #e94560; }
+        button { width: 100%; padding: 10px 16px; background: #e94560; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; transition: background 0.2s; }
+        button:hover { background: #c73e54; }
+        button:disabled { background: #555; cursor: not-allowed; }
+        .section { margin-top: 24px; padding-top: 16px; border-top: 1px solid #0f3460; }
+        .section h3 { font-size: 14px; margin-bottom: 12px; color: #e94560; }
+        .color-mode-group { display: flex; flex-direction: column; gap: 8px; }
+        .color-mode-btn { padding: 8px 12px; background: #0f3460; border: 1px solid #533483; border-radius: 4px; color: #ccc; text-align: left; cursor: pointer; transition: all 0.2s; }
+        .color-mode-btn:hover { border-color: #e94560; }
+        .color-mode-btn.active { background: #e94560; border-color: #e94560; color: #fff; }
+        .info-panel { margin-top: 16px; padding: 12px; background: #0f3460; border-radius: 6px; font-size: 13px; line-height: 1.6; }
+        .info-panel h4 { color: #e94560; margin-bottom: 8px; font-size: 13px; }
+        .info-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+        .info-label { color: #888; }
+        .info-value { color: #fff; }
+        #status { margin-top: 12px; font-size: 13px; color: #aaa; min-height: 20px; }
+        .loading { display: inline-block; width: 12px; height: 12px; border: 2px solid #555; border-top-color: #e94560; border-radius: 50%; animation: spin 0.8s linear infinite; margin-right: 8px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        #atomTooltip { position: absolute; background: rgba(15, 52, 96, 0.95); padding: 10px 14px; border-radius: 6px; font-size: 13px; pointer-events: none; display: none; z-index: 100; border: 1px solid #e94560; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
+        #atomTooltip .tt-title { color: #e94560; font-weight: bold; margin-bottom: 6px; }
+        #atomTooltip .tt-row { display: flex; gap: 12px; margin-bottom: 3px; }
+        #atomTooltip .tt-label { color: #888; min-width: 50px; }
+        .error-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.6);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            animation: fadeIn 0.2s ease;
+        }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .error-modal.show { display: flex; }
+        .error-box {
+            background: #16213e;
+            border: 1px solid #e94560;
+            border-radius: 10px;
+            padding: 28px 32px;
+            max-width: 420px;
+            width: 90%;
+            box-shadow: 0 8px 32px rgba(233, 69, 96, 0.25);
+            animation: slideUp 0.3s ease;
+        }
+        @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+        .error-icon {
+            font-size: 40px;
+            text-align: center;
+            margin-bottom: 12px;
+        }
+        .error-title {
+            color: #e94560;
+            font-size: 18px;
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 12px;
+        }
+        .error-message {
+            color: #ccc;
+            font-size: 14px;
+            line-height: 1.6;
+            text-align: center;
+            margin-bottom: 20px;
+            word-break: break-word;
+        }
+        .error-close {
+            width: 100%;
+            padding: 10px;
+            background: #e94560;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: background 0.2s;
+        }
+        .error-close:hover { background: #c73e54; }
+        #status.error { color: #e94560; }
+        .measure-section .btn-small {
+            padding: 8px 12px;
+            font-size: 12px;
+            background: #533483;
+        }
+        .measure-section .btn-small:hover { background: #6b44a0; }
+        .measure-section .btn-small.active { background: #e94560; }
+        .measure-info {
+            margin-top: 10px;
+            padding: 10px;
+            background: #0f3460;
+            border-radius: 6px;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+        .measure-info .distance {
+            color: #e94560;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        .measure-info .hint {
+            color: #888;
+            font-size: 11px;
+            margin-top: 6px;
+        }
+        .detail-info {
+            max-height: 200px;
+            overflow-y: auto;
+        }
+        .detail-info .info-row {
+            padding: 3px 0;
+        }
+        .detail-info::-webkit-scrollbar {
+            width: 4px;
+        }
+        .detail-info::-webkit-scrollbar-thumb {
+            background: #533483;
+            border-radius: 2px;
+        }
+    </style>
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+</head>
+<body>
+    <div id="app">
+        <div id="sidebar">
+            <h1>🔬 3D 分子查看器</h1>
+            <div class="input-group">
+                <label for="pdbInput">PDB ID</label>
+                <input type="text" id="pdbInput" placeholder="例如: 1ABC, 4HHB" value="1CRN">
+            </div>
+            <button id="loadBtn">加载分子</button>
+            <div id="status"></div>
+            
+            <div class="section">
+                <h3>着色模式</h3>
+                <div class="color-mode-group">
+                    <button class="color-mode-btn active" data-mode="element">按元素着色</button>
+                    <button class="color-mode-btn" data-mode="ss">按二级结构着色</button>
+                    <button class="color-mode-btn" data-mode="residue">按残基着色</button>
+                </div>
+            </div>
+            
+            <div class="section measure-section">
+                <h3>距离测量</h3>
+                <button id="measureBtn" class="btn-small">📍 开启测距模式</button>
+                <button id="clearMeasureBtn" class="btn-small" style="margin-top: 8px;">清除测量</button>
+                <div class="measure-info" id="measureInfo" style="display: none;">
+                    <div>选中: <span id="measureCount">0</span>/2 个原子</div>
+                    <div id="measureResult" style="margin-top: 6px; display: none;">
+                        距离: <span class="distance" id="distanceValue">0.00</span> Å
+                    </div>
+                    <div class="hint">点击两个原子测量距离</div>
+                </div>
+            </div>
+            
+            <div class="section">
+                <h3>分子信息</h3>
+                <div class="info-panel detail-info" id="molInfo">
+                    <div class="info-row"><span class="info-label">PDB ID:</span><span class="info-value" id="infoPdb">-</span></div>
+                    <div class="info-row"><span class="info-label">标题:</span><span class="info-value" id="infoTitle">-</span></div>
+                    <div class="info-row"><span class="info-label">实验方法:</span><span class="info-value" id="infoMethod">-</span></div>
+                    <div class="info-row"><span class="info-label">分辨率:</span><span class="info-value" id="infoResolution">-</span></div>
+                    <div class="info-row"><span class="info-label">分子量:</span><span class="info-value" id="infoWeight">-</span></div>
+                    <div class="info-row"><span class="info-label">链数:</span><span class="info-value" id="infoChains">-</span></div>
+                    <div class="info-row"><span class="info-label">残基数:</span><span class="info-value" id="infoResidues">-</span></div>
+                    <div class="info-row"><span class="info-label">原子数:</span><span class="info-value" id="infoAtoms">-</span></div>
+                    <div class="info-row"><span class="info-label">键数:</span><span class="info-value" id="infoBonds">-</span></div>
+                    <div class="info-row"><span class="info-label">α-螺旋:</span><span class="info-value" id="infoHelix">-</span></div>
+                    <div class="info-row"><span class="info-label">β-折叠:</span><span class="info-value" id="infoSheet">-</span></div>
+                    <div class="info-row"><span class="info-label">存入日期:</span><span class="info-value" id="infoDate">-</span></div>
+                </div>
+            </div>
+            
+            <div class="section">
+                <h3>操作说明</h3>
+                <div class="info-panel" style="font-size: 12px; color: #aaa;">
+                    🖱️ 左键拖拽：旋转<br>
+                    🖱️ 滚轮：缩放<br>
+                    🖱️ 右键拖拽：平移<br>
+                    👆 悬停原子：查看详情<br>
+                    📍 开启测距后点击两原子：测量距离
+                </div>
+            </div>
+        </div>
+        <div id="viewer">
+            <canvas id="renderCanvas"></canvas>
+            <div id="atomTooltip"></div>
+        </div>
+    </div>
+    
+    <div class="error-modal" id="errorModal">
+        <div class="error-box">
+            <div class="error-icon">⚠️</div>
+            <div class="error-title" id="errorTitle">加载失败</div>
+            <div class="error-message" id="errorMessage"></div>
+            <button class="error-close" id="errorClose">知道了</button>
+        </div>
+    </div>
+    
+    <script src="app.js"></script>
+</body>
+</html>
